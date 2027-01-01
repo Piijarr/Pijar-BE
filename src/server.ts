@@ -51,9 +51,11 @@ export function createApi(
   app.use(helmet(), cors({ origin: false }), express.json({ limit: "4kb" }));
   app.get("/health", async (_req, res) => {
     await db.$queryRaw`SELECT 1`;
+    const commit = process.env.SOURCE_COMMIT ?? "";
     res.json({
       ok: true,
       service: "pijar",
+      revision: /^[a-f0-9]{40}$/.test(commit) ? commit.slice(0, 12) : null,
       payment: "simulation",
       realtime: "websocket",
       auth: "firebase",

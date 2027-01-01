@@ -60,6 +60,23 @@ test("Pemesanan dua akun di PostgreSQL", async (t) => {
     await db.profile.deleteMany({ where: { uid: { startsWith: run } } });
     await db.$disconnect();
   });
+  await t.test(
+    "Health menampilkan revisi pendek dan mode simulasi",
+    async () => {
+      const previous = process.env.SOURCE_COMMIT;
+      try {
+        process.env.SOURCE_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+        const { body } = await api.get("/health").expect(200);
+        assert.equal(body.revision, "0123456789ab");
+        assert.equal(body.payment, "simulation");
+        process.env.SOURCE_COMMIT = "HEAD";
+        assert.equal((await api.get("/health")).body.revision, null);
+      } finally {
+        if (previous === undefined) delete process.env.SOURCE_COMMIT;
+        else process.env.SOURCE_COMMIT = previous;
+      }
+    },
+  );
   await t.test("WebSocket hanya mengirim id jadwal", async () => {
     const initial = once(client, "seats:changed", {
       signal: AbortSignal.timeout(8000),

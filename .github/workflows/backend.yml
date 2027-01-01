@@ -1,0 +1,85 @@
+name: API
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: API and PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pijar_test
+          POSTGRES_USER: pijar
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U pijar -d pijar_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pijar@127.0.0.1:5432/pijar_test
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run migrate
+      - run: npm test
+
+  deploy:
+    name: Deploy to Coolify
+    if: github.repository == 'Piijarr/Pijar-BE' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: pijar-production
+      cancel-in-progress: false
+    steps:
+      - name: Periksa commit terbaru di main
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(curl -fsS --max-time 20 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" | jq -er '.object.sha')
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Sudah ada commit baru di main."
+          fi
+      - name: Jalankan deploy aplikasi Pijar
+        if: steps.version.outputs.current == 'true'
+        env:
+          WEBHOOK: ${{ secrets.COOLIFY_WEBHOOK }}
+          DEPLOY_TOKEN: ${{ secrets.COOLIFY_DEPLOY_TOKEN }}
+        run: |
+          curl -fsS --max-time 45 -X POST -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            "$WEBHOOK" | jq -e '.deployments[0].deployment_uuid != null'
+      - name: Verifikasi revisi dan mode pembayaran
+        if: steps.version.outputs.current == 'true'
+        run: |
+          for attempt in {1..75}; do
+            if curl -fsS --max-time 5 https://pijar-be.yanzz.dev/health | \
+              jq -e --arg sha "${GITHUB_SHA:0:12}" '.ok and .payment == "simulation" and .revision == $sha'; then
+              exit 0
+            fi
+            sleep 8
+          done
+          exit 1
