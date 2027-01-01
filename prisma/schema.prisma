@@ -1,0 +1,64 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Profile {
+  uid    String    @id
+  name   String
+  email  String
+  orders Booking[]
+}
+
+model Booking {
+  id        String         @id @default(uuid())
+  uid       String
+  profile   Profile        @relation(fields: [uid], references: [uid])
+  key       String
+  show      String
+  film      String
+  cinema    String
+  studio    Int
+  sofa      String
+  startsAt  DateTime       @db.Timestamptz(3)
+  price     Int
+  fee       Int
+  method    PaymentMethod?
+  status    BookingState
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime?      @db.Timestamptz(3)
+  paidAt    DateTime?      @db.Timestamptz(3)
+
+  code String? @unique
+
+  @@unique([uid, key])
+  @@index([uid, startsAt])
+  @@index([show, status])
+  @@index([status, expiresAt])
+}
+
+enum BookingState {
+  HELD
+  PAID
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  SALDO
+  DEBIT
+}
+
+model RateWindow {
+  bucket String   @id
+  hits   Int
+  until  DateTime @db.Timestamptz(3)
+
+  @@index([until])
+}
